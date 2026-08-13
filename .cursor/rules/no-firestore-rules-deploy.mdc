@@ -1,0 +1,24 @@
+---
+description: Never deploy Firestore rules from this repo unless the user explicitly grants it in that message
+alwaysApply: true
+---
+
+# Firestore rules deploy is forbidden
+
+This dashboard shares Firebase project `project-y-2a061` and Firestore database `schema-compliant` with the production app (`actions.life`). Publishing rules from here can lock out that app.
+
+## Do not, unless the user explicitly grants it in the same message
+
+- Add a `firestore` key to `firebase.json`
+- Create, restore, or edit `firestore.rules` / `firestore.indexes.json`
+- Run `firebase deploy` with a firestore / rules target (including `--only firestore`, `--only firestore:rules`, or a bare `firebase deploy` after adding a firestore target)
+- Use Firebase MCP `firebase_deploy` (or equivalent) for Firestore rules
+
+"Authorized", "lab", "fix permissions", or prior-chat context is not permission. Only a clear grant in the current user message is.
+
+## Allowed
+
+- `firebase deploy --only functions` (and other non-rules targets already in `firebase.json`)
+- Reading live rules for diagnosis; do not write them back
+
+`firebase.json` must not contain a `firestore` block. Analytics writes go on collections that are already readable (`analyticsMonthly`, etc.).

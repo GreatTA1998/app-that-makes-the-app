@@ -15,10 +15,11 @@
  *
  *   3. analyticsMonthly/{YYYY-MM}   (one merged write per run)
  *      - dailyActiveUids.{date}.{uid}: cohort — who was active each day.
- *        DAU and monthly distinct actives are derived client-side.
- *      - conversionByCohort.{cohort}: { total, converted } — every auth user
- *        starts anonymous (created on first visit); having an email means the
- *        account was linked, i.e. the visitor converted.
+ *        DAU is derived client-side. Cohort here is signup month (YYYY-MM).
+ *      - conversionByDay.{YYYY-MM-DD}: { total, converted } — UTC signup day.
+ *        Only the day being closed is written, so earlier days on the same
+ *        month doc stay frozen. Lives here so the dashboard needs no extra
+ *        Firestore rules (analyticsMonthly is already readable).
  *      Docs for past months stop being written and are frozen history.
  *
  * Anonymous accounts (no email) are visitors, not users: they only count in
@@ -77,22 +78,27 @@ async function runDailySnapshot(): Promise<{
   const activityDate = isoDate(1); // activity closes out the completed UTC day
   const month = activityDate.slice(0, 7);
 
-  const infos = (await listAllAuthUsers()).map((u) => ({
-    uid: u.uid,
-    email: u.email ?? null,
-    cohort: new Date(u.metadata.creationTime).toISOString().slice(0, 7),
-    lastRefreshedAt: u.metadata.lastRefreshTime
-      ? new Date(u.metadata.lastRefreshTime).toISOString()
-      : null,
-  }));
+  const infos = (await listAllAuthUsers()).map((u) => {
+    const created = new Date(u.metadata.creationTime);
+    return {
+      uid: u.uid,
+      email: u.email ?? null,
+      cohort: created.toISOString().slice(0, 7),
+      signupDay: created.toISOString().slice(0, 10),
+      lastRefreshedAt: u.metadata.lastRefreshTime
+        ? new Date(u.metadata.lastRefreshTime).toISOString()
+        : null,
+    };
+  });
   logger.info(
     `Snapshotting ${infos.length} auth users (${infos.filter((i) => i.email).length} converted) on ${dateISO}`
   );
 
-  const activeUids: Record<string, string> = {}; // uid -> cohort
-  const conversionByCohort: Record<string, { total: number; converted: number }> = {};
-  for (const { uid, email, cohort, lastRefreshedAt } of infos) {
-    const tally = (conversionByCohort[cohort] ??= { total: 0, converted: 0 });
+  const activeUids: Record<string, string> = {}; // uid -> monthly cohort
+  const conversionByDay: Record<string, { total: number; converted: number }> =
+    {};
+  for (const { uid, email, cohort, signupDay, lastRefreshedAt } of infos) {
+    const tally = (conversionByDay[signupDay] ??= { total: 0, converted: 0 });
     tally.total += 1;
     if (email) tally.converted += 1;
     if (email && lastRefreshedAt && lastRefreshedAt.slice(0, 10) >= activityDate) {
@@ -127,7 +133,10 @@ async function runDailySnapshot(): Promise<{
         });
 
         await db.doc(`analytics/${info.uid}`).set({
-          ...info,
+          uid: info.uid,
+          email: info.email,
+          cohort: info.cohort,
+          lastRefreshedAt: info.lastRefreshedAt,
           taskCount: count,
           taskCountChange,
           updatedAt: FieldValue.serverTimestamp(),
@@ -142,16 +151,23 @@ async function runDailySnapshot(): Promise<{
   const dau = Object.keys(activeUids).length;
 
   // merge:true accumulates dailyActiveUids dates across the month
-  // instead of overwriting them.
-  await db.doc(`analyticsMonthly/${month}`).set(
+  // instead of overwriting them. Dotted update keeps other days on this
+  // month doc (set+merge would replace the whole conversionByDay map).
+  const monthRef = db.doc(`analyticsMonthly/${month}`);
+  await monthRef.set(
     {
       month,
       dailyActiveUids: { [activityDate]: activeUids },
-      conversionByCohort,
       updatedAt: FieldValue.serverTimestamp(),
     },
     { merge: true }
   );
+  await monthRef.update({
+    [`conversionByDay.${activityDate}`]: conversionByDay[activityDate] ?? {
+      total: 0,
+      converted: 0,
+    },
+  });
 
   logger.info(
     `Snapshot complete: ${converted.length} converted users, ${totalTasks} tasks, ${dau} active on ${activityDate}`
