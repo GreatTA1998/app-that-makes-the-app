@@ -2,11 +2,11 @@
   import { onMount } from 'svelte'
   import { getFirestoreCollection } from '$lib/db/helpers.js'
 
-  // One doc per month, written incrementally by the daily snapshot function.
-  // Past months are frozen; only the current month still receives writes.
+  // Daily conversion is stored on the monthly docs (already readable) so this
+  // dashboard does not need extra Firestore rules.
   type MonthDoc = {
     month: string // 'YYYY-MM'
-    conversionByCohort?: Record<string, { total: number; converted: number }>
+    conversionByDay?: Record<string, { total: number; converted: number }>
   }
 
   let months = $state.raw<MonthDoc[]>([])
@@ -24,13 +24,16 @@
     }
   })
 
-  // Conversion: each cohort is read from its own month doc, so the number is
-  // frozen at that month's end (late converters are intentionally ignored).
-  const conversion = $derived(
-    months
-      .map((m) => ({ cohort: m.month, ...m.conversionByCohort?.[m.month] }))
-      .filter((c) => (c.total ?? 0) > 0) as { cohort: string; total: number; converted: number }[]
-  )
+  const conversion = $derived.by(() => {
+    const byDay: Record<string, { date: string; total: number; converted: number }> = {}
+    for (const m of months) {
+      for (const [date, stats] of Object.entries(m.conversionByDay ?? {})) {
+        if ((stats.total ?? 0) <= 0) continue
+        byDay[date] = { date, total: stats.total, converted: stats.converted }
+      }
+    }
+    return Object.values(byDay).sort((a, b) => a.date.localeCompare(b.date))
+  })
 </script>
 
 <section class="space-y-1 min-w-0">
@@ -41,22 +44,21 @@
     <p class="text-[15px] text-red-600">Failed to load: {error}</p>
   {:else if conversion.length === 0}
     <p class="text-[15px] text-neutral-500">
-      No data yet. The nightly snapshot writes to
-      <code class="font-mono text-[14px]">analyticsMonthly/&#123;YYYY-MM&#125;</code> — run it once to seed today.
+      No daily data yet — it appears after the next nightly snapshot run.
     </p>
   {:else}
     <table class="border-collapse font-mono text-[14px] tabular-nums">
       <thead>
         <tr>
-          {#each ['Cohort', 'Visits', 'Sign-ups', 'Rate'] as h (h)}
+          {#each ['Date', 'Visits', 'Sign-ups', 'Rate'] as h (h)}
             <th class="px-2 py-0.5 text-left font-medium text-neutral-500 bg-neutral-50 border-b border-neutral-200">{h}</th>
           {/each}
         </tr>
       </thead>
       <tbody>
-        {#each conversion as c (c.cohort)}
+        {#each conversion as c (c.date)}
           <tr>
-            <td class="px-2 py-0.5">{c.cohort}</td>
+            <td class="px-2 py-0.5">{c.date}</td>
             <td class="px-2 py-0.5 text-right">{c.total}</td>
             <td class="px-2 py-0.5 text-right">{c.converted}</td>
             <td class="px-2 py-0.5 text-right">{((c.converted / c.total) * 100).toFixed(1)}%</td>

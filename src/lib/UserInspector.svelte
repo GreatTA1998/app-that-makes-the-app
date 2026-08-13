@@ -189,15 +189,32 @@
 </script>
 
 <section class="space-y-2">
-  <div class="flex items-baseline gap-3">
+  <div class="flex items-center gap-1.5">
     <h1 class="text-lg font-semibold tracking-tight">Users</h1>
     <button
       type="button"
-      class="rounded border border-neutral-200 px-2 py-0.5 text-[13px] text-neutral-500 hover:bg-neutral-50 disabled:opacity-50"
+      class="inline-flex size-6 items-center justify-center rounded text-neutral-400 hover:bg-neutral-50 hover:text-neutral-600 disabled:opacity-50"
       disabled={refreshing}
+      aria-busy={refreshing}
+      aria-label={refreshing ? 'Refreshing activity' : 'Refresh activity'}
       title="Re-copy current Auth activity into the profiles; task counts are untouched"
       onclick={refreshActivity}
-    >{refreshing ? 'Refreshing…' : 'Refresh activity'}</button>
+    >
+      <svg
+        class="size-3.5 {refreshing ? 'animate-spin' : ''}"
+        viewBox="0 0 16 16"
+        fill="none"
+        aria-hidden="true"
+      >
+        <path
+          d="M13.5 8a5.5 5.5 0 1 1-1.61-3.89M13.5 2.5v3.2h-3.2"
+          stroke="currentColor"
+          stroke-width="1.25"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </svg>
+    </button>
     {#if refreshError}
       <span class="text-[13px] text-red-600">Refresh failed: {refreshError}</span>
     {/if}

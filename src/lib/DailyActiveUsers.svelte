@@ -63,30 +63,38 @@
       })
       .sort((a, b) => a.date.localeCompare(b.date))
   )
-  const latest = $derived(days.at(-1))
-
   const cohorts = $derived(
     [...new Set(days.flatMap((d) => Object.values(d.uids)))].sort()
   )
 
-  // Growth rate: distinct actives this month (union of its days) vs last month.
-  // The current month is partial, so this reads low until the month closes.
-  const monthlyActives = $derived(
-    months
-      .map((m) => ({
-        month: m.month,
-        count: new Set(
-          Object.values(m.dailyActiveUids ?? {}).flatMap((uids) => Object.keys(uids))
-        ).size,
+  function mean (xs: number[]) {
+    return xs.reduce((a, b) => a + b, 0) / xs.length
+  }
+
+  // YC growth is a rate on equal periods of one metric: this / last − 1.
+  // For DAU the monthly number is average DAU (a rate), not a unique-user sum.
+  const monthlyAvgDau = $derived.by(() => {
+    const byMonth: Record<string, number[]> = {}
+    for (const d of days) {
+      const key = d.date.slice(0, 7)
+      ;(byMonth[key] ??= []).push(d.dau)
+    }
+    return Object.keys(byMonth)
+      .sort()
+      .map((month) => ({
+        month,
+        avg: mean(byMonth[month]),
+        days: byMonth[month].length,
       }))
-      .filter((m) => m.count > 0)
+  })
+  const thisMonth = $derived(monthlyAvgDau.at(-1))
+  const lastMonth = $derived(monthlyAvgDau.at(-2))
+  const momDelta = $derived(
+    thisMonth && lastMonth ? thisMonth.avg - lastMonth.avg : null
   )
-  const thisMonth = $derived(monthlyActives.at(-1))
-  const lastMonth = $derived(monthlyActives.at(-2))
-  const momDelta = $derived(thisMonth && lastMonth ? thisMonth.count - lastMonth.count : null)
   const momPct = $derived(
-    momDelta !== null && lastMonth && lastMonth.count > 0
-      ? (momDelta / lastMonth.count) * 100
+    thisMonth && lastMonth && lastMonth.avg > 0
+      ? (thisMonth.avg / lastMonth.avg - 1) * 100
       : null
   )
 
@@ -126,8 +134,10 @@
   }
 
   // Plot height tracks the stack (not a fixed empty frame), so sparse days
-  // still read as a cake rather than a thin ribbon in a tall box.
-  const PLOT_MAX_H = 160
+  // still read as a cake rather than a thin ribbon in a tall box. Scale as if
+  // DAU can reach ~10 so today's cake has headroom and a 10-high day still fits.
+  const PLOT_MAX_H = 120
+  const SCALE_DAU = 10
   // Fixed px-per-calendar-day: each month gets a comparable ~280–310px share.
   const PX_PER_DAY = 10
   const MS_PER_DAY = 86_400_000
@@ -171,8 +181,9 @@
   const spanDays = $derived(Math.max(1, domainEnd - domainStart + 1))
   const chartW = $derived(spanDays * PX_PER_DAY)
   const maxDau = $derived(Math.max(1, ...days.map((d) => d.dau)))
-  const pxPerUser = $derived(Math.min(14, Math.max(8, PLOT_MAX_H / maxDau)))
-  const chartH = $derived(Math.max(48, Math.round(maxDau * pxPerUser)))
+  const scaleDau = $derived(Math.max(maxDau, SCALE_DAU))
+  const pxPerUser = $derived(Math.min(10, Math.max(8, PLOT_MAX_H / scaleDau)))
+  const chartH = $derived(Math.max(48, Math.round(scaleDau * pxPerUser)))
 
   // Left edge of a calendar day's slot; center = left + PX_PER_DAY/2.
   function xLeft (ord: number) {
@@ -304,13 +315,7 @@
 </script>
 
 <section class="space-y-1">
-  <div class="flex items-center gap-1.5">
-    <h2 class="font-medium text-neutral-700">Daily active users</h2>
-    <MetricInfo>
-      <p>Users who refreshed an Auth token that UTC day, colored by signup cohort (month).</p>
-      <p class="mt-1">Nightly snapshot closes the previous UTC day.</p>
-    </MetricInfo>
-  </div>
+  <h2 class="font-medium text-neutral-700">Daily active users</h2>
 
   {#if loading}
     <p class="text-[15px] text-neutral-500">Loading…</p>
@@ -321,35 +326,47 @@
       No daily cohort data yet — it appears after the next nightly snapshot run.
     </p>
   {:else}
-    {#if latest}
+    {#if thisMonth}
       <div class="flex items-end gap-3">
-        <div class="leading-none">
-          <span class="text-4xl font-semibold tabular-nums tracking-tight">{latest.dau}</span>
-          <div class="mt-1 font-mono text-[13px] text-neutral-600">{latest.date} · UTC</div>
+        <div class="flex items-start gap-1.5 leading-none">
+          <span class="text-4xl font-semibold tabular-nums tracking-tight">{thisMonth.avg.toFixed(1)}</span>
+          <span class="pt-1.5">
+            <MetricInfo>
+              <p>
+                Average DAU for {thisMonth.month} ({thisMonth.days} days, UTC). A user is active if they
+                refreshed an Auth token that UTC day. Chart layers are signup cohort (month).
+              </p>
+              <p class="mt-1">
+                MoM is this month's average vs last month's average: (this / last) − 1. This month is
+                partial until it closes.
+              </p>
+              <p class="mt-1">Nightly snapshot closes the previous UTC day.</p>
+            </MetricInfo>
+          </span>
         </div>
         {#if momDelta !== null}
           <span
             class="pb-0.5 text-[12px] font-mono text-neutral-400"
-            title="Distinct active users this month vs last month (current month is partial)"
+            title="Average DAU this month vs last month. Growth is (this / last) − 1."
           >
             <span class={momDelta >= 0 ? 'text-green-700/80' : 'text-red-600/80'}>
-              {momDelta >= 0 ? '+' : ''}{momDelta}{#if momPct !== null}
+              {momDelta >= 0 ? '+' : ''}{momDelta.toFixed(1)}{#if momPct !== null}
                 ({momPct >= 0 ? '+' : ''}{momPct.toFixed(1)}%){/if}
             </span>
-            actives MoM
+            avg DAU MoM
           </span>
         {:else}
           <span
             class="pb-0.5 text-[12px] font-mono text-neutral-400"
-            title="Needs two months of snapshot data to compare"
+            title="Needs a prior month of snapshot data to compare"
           >
-            — (—%) actives MoM
+            — (—%) avg DAU MoM
           </span>
         {/if}
       </div>
     {/if}
 
-    <div class="flex items-start gap-4 pt-1">
+    <div class="flex min-w-0 flex-wrap items-start gap-4 pt-1">
       <div class="w-fit shrink-0 space-y-2.5">
         <div class="relative w-fit">
           <svg
@@ -374,7 +391,7 @@
                 <path
                   d={layer.path}
                   fill={cohortColor(layer.cohort)}
-                  class="cursor-pointer transition-opacity {selected && selected.cohort !== layer.cohort
+                  class="cursor-pointer outline-none transition-opacity {selected && selected.cohort !== layer.cohort
                     ? 'opacity-30'
                     : 'opacity-90 hover:opacity-100'}"
                   role="button"
@@ -464,9 +481,9 @@
         </div>
       </div>
       {#if selected}
-        <div class="w-fit min-w-0 space-y-1 rounded-md border border-neutral-200 bg-white p-2">
+        <div class="w-fit max-w-80 shrink-0 space-y-1 rounded-md border border-neutral-200 bg-white p-2">
           <div class="flex items-center gap-2 text-[13px]">
-            <span class="inline-block h-3 w-3 rounded-sm" style:background={cohortColor(selected.cohort)}></span>
+            <span class="inline-block h-3 w-3 shrink-0 rounded-sm" style:background={cohortColor(selected.cohort)}></span>
             <span class="text-neutral-500">
               {cohortMembers.length} active {selected.date ? `on ${selected.date}` : ''}
             </span>
@@ -476,7 +493,7 @@
           {:else}
             <ul class="font-mono text-[13px] text-neutral-700">
               {#each cohortMembers as member (member.uid)}
-                <li class="max-w-80 truncate" title={member.email}>{member.email}</li>
+                <li class="truncate" title={member.email}>{member.email}</li>
               {/each}
             </ul>
           {/if}
