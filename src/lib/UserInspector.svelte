@@ -275,7 +275,7 @@
                   {#if h === ''}
                     <input
                       type="checkbox"
-                      class="align-middle"
+                      class="block"
                       checked={allChecked}
                       {@attach (node: HTMLInputElement) => { node.indeterminate = someChecked }}
                       onchange={toggleAll}
@@ -294,8 +294,8 @@
                 class="cursor-pointer hover:bg-neutral-50 {selected?.uid === p.uid ? 'bg-blue-50 text-blue-900' : ''}"
                 onclick={() => select(p)}
               >
-                <td class="px-2 py-1 border-b border-neutral-100" onclick={(e) => e.stopPropagation()}>
-                  <input type="checkbox" bind:group={checkedUids} value={p.uid} aria-label="Select {p.email}" />
+                <td class="px-2 py-1 align-middle leading-none border-b border-neutral-100" onclick={(e) => e.stopPropagation()}>
+                  <input class="block" type="checkbox" bind:group={checkedUids} value={p.uid} aria-label="Select {p.email}" />
                 </td>
                 <td class="px-2 py-1 border-b border-neutral-100">
                   <div class="max-w-64 truncate" title={p.email ?? p.uid}>{p.email ?? p.uid}</div>
