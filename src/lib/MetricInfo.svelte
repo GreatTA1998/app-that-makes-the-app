@@ -1,7 +1,11 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
 
-  let { children }: { children: Snippet } = $props()
+  let {
+    children,
+    label = 'How this is measured',
+    panelClass = 'w-64',
+  }: { children: Snippet; label?: string; panelClass?: string } = $props()
 
   let open = $state(false)
   let root: HTMLDivElement | undefined
@@ -29,12 +33,12 @@
 
 <svelte:window onkeydown={onWindowKeydown} onpointerdown={onWindowPointerDown} />
 
-<div class="relative inline-flex" {@attach captureRoot}>
+<div class="relative inline-flex items-center" {@attach captureRoot}>
   <button
     type="button"
     class="inline-flex size-4 items-center justify-center rounded-full text-neutral-400 hover:text-neutral-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-neutral-400"
     aria-expanded={open}
-    aria-label="How this is measured"
+    aria-label={label}
     onclick={toggle}
   >
     <svg class="size-3.5" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -50,7 +54,7 @@
   {#if open}
     <div
       role="note"
-      class="absolute left-0 top-full z-20 mt-1 w-64 rounded-md border border-neutral-200 bg-white p-2.5 shadow-sm text-[13px] leading-snug text-neutral-600"
+      class="absolute left-0 top-full z-20 mt-1 {panelClass} rounded-md border border-neutral-200 bg-white p-2.5 shadow-sm text-[13px] leading-snug text-neutral-600"
     >
       {@render children()}
     </div>

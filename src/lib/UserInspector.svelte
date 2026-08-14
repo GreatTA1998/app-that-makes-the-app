@@ -5,6 +5,7 @@
   import { db, functions } from '$lib/db/init.js'
   import { getFirestoreCollection, getFirestoreQuery, createFirestoreQuery } from '$lib/db/helpers.js'
   import TrendChart from '$lib/TrendChart.svelte'
+  import MetricInfo from '$lib/MetricInfo.svelte'
   import SendEmail from '$lib/SendEmail.svelte'
 
   // Profile docs at analytics/{uid}, refreshed by the daily snapshot function.
@@ -49,8 +50,7 @@
   }
 
   function markEmailed (rows: { uid: string; lastEmailedAt: string; lastEmailedSubject: string }[]) {
-    const byUid: Record<string, { lastEmailedAt: string; lastEmailedSubject: string }> = {}
-    for (const row of rows) byUid[row.uid] = row
+    const byUid = Object.fromEntries(rows.map((r) => [r.uid, r]))
     profiles = profiles.map((p) => (byUid[p.uid] ? { ...p, ...byUid[p.uid] } : p))
     if (selected && byUid[selected.uid]) selected = { ...selected, ...byUid[selected.uid] }
   }
@@ -152,10 +152,17 @@
     return Math.round((dayStart(now) - dayStart(then)) / 86_400_000)
   }
 
-  // Rough check for whether the content would exceed the 2-line clamp.
-  function isClampable (content: string | undefined) {
-    if (!content) return false
-    return content.split('\n').length > 2 || content.length > 160
+  function logTitle (content: string, subject?: string) {
+    const message = content.match(/^message:\s*(.+)$/m)?.[1]?.trim()
+    return message || subject || '(no subject)'
+  }
+
+  function logMeta (log: ErrorLog, title: string) {
+    return [
+      log.subject && log.subject !== title ? log.subject : null,
+      log.userAgent ? describeAgent(log.userAgent) : null,
+      log.timezone,
+    ].filter(Boolean).join(' · ')
   }
 
   function delta (n: number | null | undefined) {
@@ -211,7 +218,7 @@
     <h1 class="text-lg font-semibold tracking-tight">Users</h1>
     <button
       type="button"
-      class="inline-flex size-6 items-center justify-center rounded text-neutral-400 hover:bg-neutral-50 hover:text-neutral-600 disabled:opacity-50"
+      class="inline-flex cursor-pointer items-center justify-center rounded p-0.5 text-neutral-500 hover:bg-neutral-100 hover:text-neutral-800 disabled:opacity-50"
       disabled={refreshing}
       aria-busy={refreshing}
       aria-label={refreshing ? 'Refreshing activity' : 'Refresh activity'}
@@ -219,7 +226,7 @@
       onclick={refreshActivity}
     >
       <svg
-        class="size-3.5 {refreshing ? 'animate-spin' : ''}"
+        class="size-4 {refreshing ? 'animate-spin' : ''}"
         viewBox="0 0 16 16"
         fill="none"
         aria-hidden="true"
@@ -241,9 +248,6 @@
       bind:checkedUids
       onEmailed={markEmailed}
     />
-    {#if checkedUids.length > 0}
-      <span class="text-[13px] text-neutral-500">{checkedUids.length} selected</span>
-    {/if}
   </div>
 
   {#if loading}
@@ -277,7 +281,7 @@
                       type="checkbox"
                       class="block"
                       checked={allChecked}
-                      {@attach (node: HTMLInputElement) => { node.indeterminate = someChecked }}
+                      indeterminate={someChecked}
                       onchange={toggleAll}
                       aria-label="Select all users"
                     />
@@ -315,96 +319,75 @@
         </table>
       </div>
 
-      <aside class="flex-1 min-w-0 max-h-[28rem] border border-neutral-200 rounded-md bg-white">
-        {#if selected}
-          <div class="flex h-full max-h-[28rem] items-stretch">
-            <div class="w-80 shrink-0 overflow-y-auto p-3 space-y-2">
-              <div class="font-mono text-[14px] space-y-0.5">
-                <div class="break-all"><span class="text-neutral-500">uid:</span> {selected.uid}</div>
-                <div class="break-all"><span class="text-neutral-500">email:</span> {selected.email ?? '(anonymous)'}</div>
-                <div><span class="text-neutral-500">lastRefreshedAt:</span> {selected.lastRefreshedAt ?? 'never'}</div>
-                <div><span class="text-neutral-500">lastEmailedAt:</span> {selected.lastEmailedAt ?? 'never'}{selected.lastEmailedSubject ? ` · ${selected.lastEmailedSubject}` : ''}</div>
-                <div><span class="text-neutral-500">taskCount:</span> {selected.taskCount}</div>
-                <div><span class="text-neutral-500">cohort:</span> {selected.cohort}</div>
-              </div>
+      {#if selected}
+      <aside class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-md border border-neutral-200 bg-white max-h-[28rem]">
+        <div class="shrink-0 space-y-2 border-b border-neutral-200 px-3 py-2">
+          <div class="flex items-center gap-1.5">
+            <p class="text-[13px] leading-none"><span class="font-mono tabular-nums">{selected.taskCount}</span> tasks</p>
+            <MetricInfo label="Profile details" panelClass="w-80">
+              <dl class="space-y-1 font-mono text-[12px]">
+                <div class="break-all"><dt class="inline text-neutral-400">uid</dt> <dd class="inline">{selected.uid}</dd></div>
+                <div class="break-all"><dt class="inline text-neutral-400">email</dt> <dd class="inline">{selected.email ?? '(anonymous)'}</dd></div>
+                <div class="break-all"><dt class="inline text-neutral-400">lastRefreshedAt</dt> <dd class="inline">{selected.lastRefreshedAt ?? 'never'}</dd></div>
+                <div class="break-all"><dt class="inline text-neutral-400">lastEmailedAt</dt> <dd class="inline">{selected.lastEmailedAt ?? 'never'}{selected.lastEmailedSubject ? ` · ${selected.lastEmailedSubject}` : ''}</dd></div>
+                <div><dt class="inline text-neutral-400">cohort</dt> <dd class="inline">{selected.cohort}</dd></div>
+              </dl>
+            </MetricInfo>
+          </div>
+          {#if taskSeriesLoading}
+            <p class="text-[13px] text-neutral-400">Loading…</p>
+          {:else if taskSeries.length > 0}
+            <TrendChart series={taskSeries} ariaLabel="Daily task change for {selected.email ?? selected.uid}" />
+          {/if}
+        </div>
 
-              <h2 class="font-medium text-neutral-700">Daily task change</h2>
-              {#if taskSeriesLoading}
-                <p class="text-[15px] text-neutral-500">Loading…</p>
-              {:else if taskSeries.length === 0}
-                <p class="text-[15px] text-neutral-500">Need at least two daily snapshots to chart change.</p>
-              {:else}
-                <TrendChart series={taskSeries} ariaLabel="Daily task change for {selected.email ?? selected.uid}" />
-              {/if}
-            </div>
-
-            <!-- Error logs get all remaining width and scroll independently,
-                 so recent errors stay scannable regardless of the chart column. -->
-            <div class="flex-1 min-w-0 overflow-y-auto border-l border-neutral-200 p-3 space-y-2">
-              <h2 class="font-medium text-neutral-700">
-                Error logs
-                {#if !logsLoading && logs.length > 0}
-                  <span class="font-normal text-neutral-400">({logs.length})</span>
+        <div class="min-h-0 flex-1 overflow-y-auto">
+          <div class="sticky top-0 z-10 flex items-baseline gap-1.5 border-b border-neutral-100 bg-white px-3 py-1.5">
+            <h2 class="text-[13px] font-medium text-neutral-800">Errors</h2>
+            {#if !logsLoading}
+              <span class="text-[12px] tabular-nums text-neutral-400">{logs.length}</span>
+            {/if}
+          </div>
+          {#if logsLoading}
+            <p class="px-3 py-2 text-[13px] text-neutral-400">Loading…</p>
+          {:else}
+            {#each logs as log (log.id)}
+              {@const content = (log.content ?? '').trim()}
+              {@const title = logTitle(content, log.subject)}
+              {@const meta = logMeta(log, title)}
+              {@const open = expandedLogs[log.id] ?? false}
+              <div class="border-b border-neutral-100">
+                <button
+                  type="button"
+                  class="flex w-full items-start gap-2 px-3 py-1.5 text-left hover:bg-neutral-50"
+                  aria-expanded={open}
+                  onclick={() => (expandedLogs[log.id] = !open)}
+                >
+                  <svg
+                    class="mt-1 size-3 shrink-0 text-neutral-300 transition-transform {open ? 'rotate-90' : ''}"
+                    viewBox="0 0 12 12"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    <path d="M4.5 2.5 8 6l-3.5 3.5z" />
+                  </svg>
+                  <span class="min-w-0 flex-1">
+                    <span class="block truncate text-[13px] leading-snug text-neutral-900">{title}</span>
+                    {#if meta}
+                      <span class="mt-0.5 block truncate text-[11px] leading-snug text-neutral-400">{meta}</span>
+                    {/if}
+                  </span>
+                  <span class="shrink-0 pt-px text-[11px] tabular-nums text-neutral-400" title={log.utc}>{errorAgo(log.utc)}</span>
+                </button>
+                {#if open && content}
+                  <pre class="px-3 pb-2 pl-8 whitespace-pre-wrap break-words font-mono text-[12px] leading-relaxed text-neutral-600">{content}</pre>
                 {/if}
-              </h2>
-              {#if logsLoading}
-                <p class="text-[15px] text-neutral-500">Loading…</p>
-              {:else if logs.length === 0}
-                <p class="text-[15px] text-neutral-500">No errors logged for this user.</p>
-              {:else}
-                <!-- Shared header row: title, device/timezone metadata, and age.
-                     The title truncates first (shrink 2); metadata truncates next. -->
-                {#snippet logHeader(log: ErrorLog)}
-                  <span class="min-w-0 shrink-[2] truncate">{log.subject || '(no subject)'}</span>
-                  {#if log.userAgent}
-                    <span class="min-w-0 truncate font-normal text-[12px] text-neutral-400" title={log.userAgent}>{describeAgent(log.userAgent)}</span>
-                  {/if}
-                  {#if log.timezone}
-                    <span class="min-w-0 truncate font-normal text-[12px] text-neutral-400">{log.timezone}</span>
-                  {/if}
-                  <span class="ml-auto shrink-0 whitespace-nowrap font-normal text-[13px] text-neutral-400" title={log.utc}>{errorAgo(log.utc)}</span>
-                {/snippet}
-                <ul class="divide-y divide-neutral-200 border border-neutral-200 rounded-md">
-                  {#each logs as log (log.id)}
-                    <!-- Some loggers write content with leading/trailing newlines;
-                         trim so the clamp preview doesn't waste a line on it. -->
-                    {@const content = (log.content ?? '').trim()}
-                    <li>
-                      {#if isClampable(content)}
-                        <!-- Sticky disclosure header: stays pinned while scrolling an
-                             expanded log, so it can be collapsed without scrolling back. -->
-                        <button
-                          type="button"
-                          class="sticky top-0 z-10 flex w-full items-center gap-2 bg-white px-2 py-1.5 text-left font-medium hover:bg-neutral-50"
-                          aria-expanded={expandedLogs[log.id] ?? false}
-                          onclick={() => (expandedLogs[log.id] = !expandedLogs[log.id])}
-                        >
-                          <svg
-                            class="size-3 shrink-0 text-neutral-400 transition-transform {expandedLogs[log.id] ? 'rotate-90' : ''}"
-                            viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"
-                          >
-                            <path d="M4.5 2.5 8 6l-3.5 3.5z" />
-                          </svg>
-                          {@render logHeader(log)}
-                        </button>
-                      {:else}
-                        <div class="flex items-center gap-2 px-2 py-1.5 font-medium">
-                          {@render logHeader(log)}
-                        </div>
-                      {/if}
-                      <pre class="mx-2 mb-2 whitespace-pre-wrap break-words font-mono text-[13px] text-neutral-700 bg-neutral-50 rounded p-2 {expandedLogs[log.id] ? '' : 'line-clamp-2'}">{content}</pre>
-                    </li>
-                  {/each}
-                </ul>
-              {/if}
-            </div>
-          </div>
-        {:else}
-          <div class="flex h-full min-h-40 items-center justify-center p-3">
-            <p class="text-[15px] text-neutral-400">Select a user to inspect</p>
-          </div>
-        {/if}
+              </div>
+            {/each}
+          {/if}
+        </div>
       </aside>
+      {/if}
     </div>
   {/if}
 </section>
