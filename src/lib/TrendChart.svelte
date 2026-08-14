@@ -8,7 +8,7 @@
   // Chart geometry in real pixels (container width is measured), so circles
   // stay round and strokes stay crisp — no viewBox stretching.
   let containerW = $state(600)
-  const CHART_H = 150
+  const CHART_H = 96
   const PAD_TOP = 10
   const PAD_RIGHT = 12
   const PAD_LEFT = 34 // room for y-axis labels

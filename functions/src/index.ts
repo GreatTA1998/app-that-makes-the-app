@@ -132,15 +132,18 @@ async function runDailySnapshot(): Promise<{
           takenAt: FieldValue.serverTimestamp(),
         });
 
-        await db.doc(`analytics/${info.uid}`).set({
-          uid: info.uid,
-          email: info.email,
-          cohort: info.cohort,
-          lastRefreshedAt: info.lastRefreshedAt,
-          taskCount: count,
-          taskCountChange,
-          updatedAt: FieldValue.serverTimestamp(),
-        });
+        await db.doc(`analytics/${info.uid}`).set(
+          {
+            uid: info.uid,
+            email: info.email,
+            cohort: info.cohort,
+            lastRefreshedAt: info.lastRefreshedAt,
+            taskCount: count,
+            taskCountChange,
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true }
+        );
 
         return count;
       })
