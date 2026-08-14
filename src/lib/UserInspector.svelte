@@ -5,6 +5,7 @@
   import { db, functions } from '$lib/db/init.js'
   import { getFirestoreCollection, getFirestoreQuery, createFirestoreQuery } from '$lib/db/helpers.js'
   import TrendChart from '$lib/TrendChart.svelte'
+  import SendEmail from '$lib/SendEmail.svelte'
 
   // Profile docs at analytics/{uid}, refreshed by the daily snapshot function.
   type Profile = {
@@ -12,6 +13,8 @@
     email: string | null
     cohort: string
     lastRefreshedAt: string | null
+    lastEmailedAt?: string | null
+    lastEmailedSubject?: string | null
     taskCount: number
     taskCountChange?: number | null
   }
@@ -36,6 +39,21 @@
   let taskSeriesLoading = $state(false)
   let refreshing = $state(false)
   let refreshError = $state<string | null>(null)
+  let checkedUids = $state<string[]>([])
+
+  const allChecked = $derived(profiles.length > 0 && profiles.every((p) => checkedUids.includes(p.uid)))
+  const someChecked = $derived(checkedUids.length > 0 && !allChecked)
+
+  function toggleAll () {
+    checkedUids = allChecked ? [] : profiles.map((p) => p.uid)
+  }
+
+  function markEmailed (rows: { uid: string; lastEmailedAt: string; lastEmailedSubject: string }[]) {
+    const byUid: Record<string, { lastEmailedAt: string; lastEmailedSubject: string }> = {}
+    for (const row of rows) byUid[row.uid] = row
+    profiles = profiles.map((p) => (byUid[p.uid] ? { ...p, ...byUid[p.uid] } : p))
+    if (selected && byUid[selected.uid]) selected = { ...selected, ...byUid[selected.uid] }
+  }
 
   onMount(async () => {
     try {
@@ -218,6 +236,14 @@
     {#if refreshError}
       <span class="text-[13px] text-red-600">Refresh failed: {refreshError}</span>
     {/if}
+    <SendEmail
+      people={profiles.filter((p): p is Profile & { email: string } => !!p.email)}
+      bind:checkedUids
+      onEmailed={markEmailed}
+    />
+    {#if checkedUids.length > 0}
+      <span class="text-[13px] text-neutral-500">{checkedUids.length} selected</span>
+    {/if}
   </div>
 
   {#if loading}
@@ -236,14 +262,29 @@
           <thead>
             <tr>
               {#each [
+                ['', 'text-left', undefined],
                 ['User', 'text-left', undefined],
                 ['Active', 'text-right', 'Calendar day in your local timezone'],
+                ['Emailed', 'text-right', 'Last email sent from this dashboard'],
                 ['Δ 1d', 'text-right', undefined],
               ] as [h, align, tip] (h)}
                 <th
                   class="sticky top-0 z-10 px-2 py-1 {align} font-medium text-neutral-500 bg-neutral-50 border-b border-neutral-200"
                   title={tip}
-                >{h}</th>
+                >
+                  {#if h === ''}
+                    <input
+                      type="checkbox"
+                      class="align-middle"
+                      checked={allChecked}
+                      {@attach (node: HTMLInputElement) => { node.indeterminate = someChecked }}
+                      onchange={toggleAll}
+                      aria-label="Select all users"
+                    />
+                  {:else}
+                    {h}
+                  {/if}
+                </th>
               {/each}
             </tr>
           </thead>
@@ -253,10 +294,17 @@
                 class="cursor-pointer hover:bg-neutral-50 {selected?.uid === p.uid ? 'bg-blue-50 text-blue-900' : ''}"
                 onclick={() => select(p)}
               >
+                <td class="px-2 py-1 border-b border-neutral-100" onclick={(e) => e.stopPropagation()}>
+                  <input type="checkbox" bind:group={checkedUids} value={p.uid} aria-label="Select {p.email}" />
+                </td>
                 <td class="px-2 py-1 border-b border-neutral-100">
                   <div class="max-w-64 truncate" title={p.email ?? p.uid}>{p.email ?? p.uid}</div>
                 </td>
                 <td class="px-2 py-1 whitespace-nowrap text-right border-b border-neutral-100" title={p.lastRefreshedAt}>{ago(p.lastRefreshedAt)}</td>
+                <td
+                  class="px-2 py-1 whitespace-nowrap text-right border-b border-neutral-100 {p.lastEmailedAt ? '' : 'text-neutral-400'}"
+                  title={p.lastEmailedAt ? `${p.lastEmailedSubject ?? ''} ${p.lastEmailedAt}`.trim() : undefined}
+                >{p.lastEmailedAt ? ago(p.lastEmailedAt) : '—'}</td>
                 <td
                   class="px-2 py-1 text-right border-b border-neutral-100 {(p.taskCountChange ?? 0) > 0 ? 'text-emerald-600' : (p.taskCountChange ?? 0) < 0 ? 'text-red-600' : 'text-neutral-400'}"
                   title="Tasks changed since yesterday's snapshot"
@@ -275,6 +323,7 @@
                 <div class="break-all"><span class="text-neutral-500">uid:</span> {selected.uid}</div>
                 <div class="break-all"><span class="text-neutral-500">email:</span> {selected.email ?? '(anonymous)'}</div>
                 <div><span class="text-neutral-500">lastRefreshedAt:</span> {selected.lastRefreshedAt ?? 'never'}</div>
+                <div><span class="text-neutral-500">lastEmailedAt:</span> {selected.lastEmailedAt ?? 'never'}{selected.lastEmailedSubject ? ` · ${selected.lastEmailedSubject}` : ''}</div>
                 <div><span class="text-neutral-500">taskCount:</span> {selected.taskCount}</div>
                 <div><span class="text-neutral-500">cohort:</span> {selected.cohort}</div>
               </div>
