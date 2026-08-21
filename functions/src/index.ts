@@ -215,14 +215,15 @@ export const getConversionVisitors = onCall(
     }
 
     const visitorEmails: Record<string, string | null> = {};
+    const visitorCreatedAt: Record<string, string> = {};
     for (const u of await listAllAuthUsers()) {
-      const signupDay = new Date(u.metadata.creationTime)
-        .toISOString()
-        .slice(0, 10);
-      if (signupDay === date) visitorEmails[u.uid] = u.email ?? null;
+      const created = new Date(u.metadata.creationTime);
+      if (created.toISOString().slice(0, 10) !== date) continue;
+      visitorEmails[u.uid] = u.email ?? null;
+      visitorCreatedAt[u.uid] = created.toISOString();
     }
 
-    return { visitorEmails };
+    return { visitorEmails, visitorCreatedAt };
   }
 );
 

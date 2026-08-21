@@ -5,6 +5,7 @@
     uid: string
     email: string | null
     hasRecording: boolean
+    createdAt?: string
   }
 
   let {
@@ -98,7 +99,7 @@
                   {visitor.email ?? 'Did not sign up'}
                 </div>
                 <div class="text-neutral-500">
-                  {visitor.hasRecording ? 'Recording' : 'N/A'}
+                  {visitor.createdAt?.slice(11, 16)} UTC · {visitor.hasRecording ? 'Recording' : 'N/A'}
                 </div>
               </button>
             </li>

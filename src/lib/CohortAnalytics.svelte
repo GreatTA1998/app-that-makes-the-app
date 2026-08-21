@@ -29,6 +29,7 @@
     uid: string
     email: string | null
     hasRecording: boolean
+    createdAt?: string
   }
 
   let months = $state.raw<MonthDoc[]>([])
@@ -57,12 +58,12 @@
   }
 
   async function fetchVisitorEmails (date: string) {
-    const call = httpsCallable<{ date: string }, { visitorEmails: Record<string, string | null> }>(
-      functions,
-      'getConversionVisitors'
-    )
+    const call = httpsCallable<{ date: string }, {
+      visitorEmails: Record<string, string | null>
+      visitorCreatedAt?: Record<string, string>
+    }>(functions, 'getConversionVisitors')
     const { data } = await call({ date })
-    return data.visitorEmails
+    return data
   }
 
   let lastTodayFetch = 0
@@ -73,7 +74,7 @@
     lastTodayFetch = now
     const date = utcToday()
     try {
-      liveToday = dayFromEmails(date, await fetchVisitorEmails(date))
+      liveToday = dayFromEmails(date, (await fetchVisitorEmails(date)).visitorEmails)
     } catch {
       // Historical rows still work if the live Auth read fails.
     }
@@ -135,16 +136,13 @@
     visitorsLoading = true
     try {
       const today = utcToday()
-      let emails = day.visitorEmails
-      if (day.date === today || !emails || Object.keys(emails).length === 0) {
-        emails = await fetchVisitorEmails(day.date)
-        if (day.date === today) {
-          const next = dayFromEmails(today, emails)
-          liveToday = next
-          if (next) selected = next
-        } else {
-          rememberVisitorEmails(day.date, emails)
-        }
+      const { visitorEmails: emails, visitorCreatedAt = {} } = await fetchVisitorEmails(day.date)
+      if (day.date === today) {
+        const next = dayFromEmails(today, emails)
+        liveToday = next
+        if (next) selected = next
+      } else {
+        rememberVisitorEmails(day.date, emails)
       }
       await loadRecordedUids()
       if (selected?.date !== day.date) return
@@ -152,7 +150,8 @@
       const rows = Object.entries(emails).map(([uid, email]) => ({
         uid,
         email,
-        hasRecording: recorded.has(uid)
+        hasRecording: recorded.has(uid),
+        createdAt: visitorCreatedAt[uid]
       }))
       rows.sort((a, b) => {
         if (!!a.email !== !!b.email) return a.email ? -1 : 1
