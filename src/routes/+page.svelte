@@ -4,11 +4,9 @@
     migrateToOnList,
     migrateTemplatesToV2
   } from '$lib/db/scripts.js'
-  import Analytics from '$lib/Analytics.svelte'
   import CohortAnalytics from '$lib/CohortAnalytics.svelte'
   import DailyActiveUsers from '$lib/DailyActiveUsers.svelte'
   import UserInspector from '$lib/UserInspector.svelte'
-  import Recordings from '$lib/Recordings.svelte'
   import ErrorLogs from '$lib/ErrorLogs.svelte'
 
   async function getAllUsers () {
@@ -17,14 +15,10 @@
 </script>
 
 <div class="p-4 space-y-6 text-[15px] text-neutral-900">
-  <!-- <Analytics /> -->
-
   <div class="grid grid-cols-1 lg:grid-cols-3 gap-x-8 gap-y-6 items-start">
     <div class="lg:col-span-2"><DailyActiveUsers /></div>
     <CohortAnalytics />
   </div>
-
-  <Recordings />
 
   <UserInspector />
 

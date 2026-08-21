@@ -16,9 +16,11 @@
  *   3. analyticsMonthly/{YYYY-MM}   (one merged write per run)
  *      - dailyActiveUids.{date}.{uid}: cohort — who was active each day.
  *        DAU is derived client-side. Cohort here is signup month (YYYY-MM).
- *      - conversionByDay.{YYYY-MM-DD}: { total, converted } — UTC signup day.
- *        Only the day being closed is written, so earlier days on the same
- *        month doc stay frozen. Lives here so the dashboard needs no extra
+ *      - conversionByDay.{YYYY-MM-DD}: { total, converted, visitorEmails }
+ *        UTC signup day. visitorEmails is uid → email (null if they had not
+ *        signed up by the time the day was closed) so the dashboard can open
+ *        a day's visitor list and play any DOM recording. Only the day being
+ *        closed is written. Lives here so the dashboard needs no extra
  *        Firestore rules (analyticsMonthly is already readable).
  *      Docs for past months stop being written and are frozen history.
  *
@@ -95,12 +97,19 @@ async function runDailySnapshot(): Promise<{
   );
 
   const activeUids: Record<string, string> = {}; // uid -> monthly cohort
-  const conversionByDay: Record<string, { total: number; converted: number }> =
-    {};
+  const conversionByDay: Record<
+    string,
+    { total: number; converted: number; visitorEmails: Record<string, string | null> }
+  > = {};
   for (const { uid, email, cohort, signupDay, lastRefreshedAt } of infos) {
-    const tally = (conversionByDay[signupDay] ??= { total: 0, converted: 0 });
+    const tally = (conversionByDay[signupDay] ??= {
+      total: 0,
+      converted: 0,
+      visitorEmails: {},
+    });
     tally.total += 1;
     if (email) tally.converted += 1;
+    tally.visitorEmails[uid] = email;
     if (email && lastRefreshedAt && lastRefreshedAt.slice(0, 10) >= activityDate) {
       activeUids[uid] = cohort;
     }
@@ -169,6 +178,7 @@ async function runDailySnapshot(): Promise<{
     [`conversionByDay.${activityDate}`]: conversionByDay[activityDate] ?? {
       total: 0,
       converted: 0,
+      visitorEmails: {},
     },
   });
 
@@ -189,6 +199,30 @@ export const dailyTaskCountSnapshot = onSchedule(
   },
   async () => {
     await runDailySnapshot();
+  }
+);
+
+// Days closed before visitorEmails existed have totals only. Listing Auth
+// here lets the dashboard still open those rows; missing recordings are
+// just N/A. Does not write the result back — historical days have no
+// replays worth caching.
+export const getConversionVisitors = onCall(
+  { timeoutSeconds: 120, memory: "512MiB" },
+  async (request) => {
+    const date = request.data?.date;
+    if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      throw new HttpsError("invalid-argument", "date must be YYYY-MM-DD");
+    }
+
+    const visitorEmails: Record<string, string | null> = {};
+    for (const u of await listAllAuthUsers()) {
+      const signupDay = new Date(u.metadata.creationTime)
+        .toISOString()
+        .slice(0, 10);
+      if (signupDay === date) visitorEmails[u.uid] = u.email ?? null;
+    }
+
+    return { visitorEmails };
   }
 );
 
