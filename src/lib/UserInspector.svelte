@@ -7,6 +7,8 @@
   import TrendChart from '$lib/TrendChart.svelte'
   import MetricInfo from '$lib/MetricInfo.svelte'
   import SendEmail from '$lib/SendEmail.svelte'
+  import RecordingPlayer from '$lib/RecordingPlayer.svelte'
+  import { getStorage, ref, getMetadata } from 'firebase/storage'
 
   // Profile docs at analytics/{uid}, refreshed by the daily snapshot function.
   type Profile = {
@@ -41,6 +43,7 @@
   let refreshing = $state(false)
   let refreshError = $state<string | null>(null)
   let checkedUids = $state<string[]>([])
+  let recordingUid = $state('')
 
   const allChecked = $derived(profiles.length > 0 && profiles.every((p) => checkedUids.includes(p.uid)))
   const someChecked = $derived(checkedUids.length > 0 && !allChecked)
@@ -112,6 +115,10 @@
     expandedLogs = {}
     logsLoading = true
     taskSeriesLoading = true
+    recordingUid = ''
+    getMetadata(ref(getStorage(), `rrweb/${p.uid}.json`))
+      .then(() => { if (selected?.uid === p.uid) recordingUid = p.uid })
+      .catch(() => {})
     loadTaskSeries(p)
     try {
       const fetched = (await getFirestoreQuery(
@@ -389,5 +396,11 @@
       </aside>
       {/if}
     </div>
+    {#if recordingUid}
+      <div class="space-y-1.5">
+        <h2 class="text-[13px] font-medium text-neutral-800">First homepage</h2>
+        <RecordingPlayer uid={recordingUid} />
+      </div>
+    {/if}
   {/if}
 </section>

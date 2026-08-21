@@ -8,6 +8,7 @@
   import CohortAnalytics from '$lib/CohortAnalytics.svelte'
   import DailyActiveUsers from '$lib/DailyActiveUsers.svelte'
   import UserInspector from '$lib/UserInspector.svelte'
+  import Recordings from '$lib/Recordings.svelte'
   import ErrorLogs from '$lib/ErrorLogs.svelte'
 
   async function getAllUsers () {
@@ -22,6 +23,8 @@
     <div class="lg:col-span-2"><DailyActiveUsers /></div>
     <CohortAnalytics />
   </div>
+
+  <Recordings />
 
   <UserInspector />
 
