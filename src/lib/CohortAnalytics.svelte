@@ -111,7 +111,10 @@
 
   async function loadRecordedUids () {
     const listed = await listAll(ref(getStorage(), 'rrweb'))
-    recordedUids = new Set(listed.items.map((item) => item.name.replace(/\.json$/, '')))
+    recordedUids = new Set([
+      ...listed.items.map((item) => item.name.replace(/\.json$/, '')),
+      ...listed.prefixes.map((p) => p.name)
+    ])
   }
 
   function rememberVisitorEmails (date: string, emails: Record<string, string | null>) {

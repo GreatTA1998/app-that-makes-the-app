@@ -116,7 +116,8 @@
     logsLoading = true
     taskSeriesLoading = true
     recordingUid = ''
-    getMetadata(ref(getStorage(), `rrweb/${p.uid}.json`))
+    getMetadata(ref(getStorage(), `rrweb/${p.uid}/000000.json`))
+      .catch(() => getMetadata(ref(getStorage(), `rrweb/${p.uid}.json`)))
       .then(() => { if (selected?.uid === p.uid) recordingUid = p.uid })
       .catch(() => {})
     loadTaskSeries(p)

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { getStorage, ref, getBytes } from 'firebase/storage'
+  import { getStorage, ref, getBytes, listAll } from 'firebase/storage'
   import rrwebPlayer from 'rrweb-player'
   import 'rrweb-player/dist/style.css'
 
@@ -10,9 +10,21 @@
       if (!id) return
       let player: { $destroy: () => void } | undefined
       let cancelled = false
-      getBytes(ref(getStorage(), `rrweb/${id}.json`)).then((bytes) => {
+      const storage = getStorage()
+      listAll(ref(storage, `rrweb/${id}`)).then(async (listed) => {
+        let events
+        if (listed.items.length) {
+          const chunks = await Promise.all(
+            listed.items
+              .sort((a, b) => a.name.localeCompare(b.name))
+              .map((item) => getBytes(item).then((bytes) => JSON.parse(new TextDecoder().decode(bytes))))
+          )
+          events = chunks.flat()
+        } else {
+          const bytes = await getBytes(ref(storage, `rrweb/${id}.json`))
+          events = JSON.parse(new TextDecoder().decode(bytes))
+        }
         if (cancelled) return
-        const events = JSON.parse(new TextDecoder().decode(bytes))
         player = new rrwebPlayer({
           target: node,
           props: {
