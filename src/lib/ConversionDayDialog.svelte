@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { DateTime } from 'luxon'
   import RecordingPlayer from '$lib/RecordingPlayer.svelte'
 
   type Visitor = {
@@ -98,8 +99,8 @@
                 <div class="truncate" title={visitor.email ?? visitor.uid}>
                   {visitor.email ?? 'Did not sign up'}
                 </div>
-                <div class="text-neutral-500">
-                  {visitor.createdAt?.slice(11, 16)} UTC · {visitor.hasRecording ? 'Recording' : 'N/A'}
+                <div class="text-neutral-500" title={visitor.createdAt}>
+                  {visitor.createdAt && DateTime.fromISO(visitor.createdAt).toRelative({ style: 'short' })} · {visitor.hasRecording ? 'Recording' : 'No Recording'}
                 </div>
               </button>
             </li>
@@ -110,7 +111,7 @@
             <RecordingPlayer uid={activeUid} />
           {/key}
         {:else}
-          <p class="self-center text-[15px] text-neutral-500">N/A</p>
+          <p class="self-center text-[15px] text-neutral-500">No Recording</p>
         {/if}
       </div>
     {/if}

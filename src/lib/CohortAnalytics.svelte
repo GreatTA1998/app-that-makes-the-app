@@ -157,9 +157,10 @@
         createdAt: visitorCreatedAt[uid]
       }))
       rows.sort((a, b) => {
-        if (!!a.email !== !!b.email) return a.email ? -1 : 1
-        if (a.hasRecording !== b.hasRecording) return a.hasRecording ? -1 : 1
-        return (a.email ?? a.uid).localeCompare(b.email ?? b.uid)
+        if (!a.createdAt && !b.createdAt) return 0
+        if (!a.createdAt) return 1
+        if (!b.createdAt) return -1
+        return b.createdAt.localeCompare(a.createdAt)
       })
       visitors = rows
     } catch (e) {

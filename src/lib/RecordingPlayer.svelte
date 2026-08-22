@@ -31,7 +31,7 @@
             events,
             width: node.clientWidth,
             height: Math.max(node.clientHeight, 280),
-            autoPlay: false,
+            autoPlay: true,
             showController: true
           }
         })
