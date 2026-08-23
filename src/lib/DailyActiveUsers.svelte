@@ -337,31 +337,22 @@
                 refreshed an Auth token that UTC day. Chart layers are signup cohort (month).
               </p>
               <p class="mt-1">
-                MoM is this month's average vs last month's average: (this / last) − 1. This month is
-                partial until it closes.
+                avg DAU MoM is this month's average vs last month's average: (this / last) − 1. This
+                month is partial until it closes.
               </p>
               <p class="mt-1">Nightly snapshot closes the previous UTC day.</p>
             </MetricInfo>
           </span>
         </div>
         {#if momDelta !== null}
-          <span
-            class="pb-0.5 text-[12px] font-mono text-neutral-400"
-            title="Average DAU this month vs last month. Growth is (this / last) − 1."
-          >
+          <span class="pb-0.5 text-[12px] font-mono">
             <span class={momDelta >= 0 ? 'text-green-700/80' : 'text-red-600/80'}>
               {momDelta >= 0 ? '+' : ''}{momDelta.toFixed(1)}{#if momPct !== null}
                 ({momPct >= 0 ? '+' : ''}{momPct.toFixed(1)}%){/if}
             </span>
-            avg DAU MoM
           </span>
         {:else}
-          <span
-            class="pb-0.5 text-[12px] font-mono text-neutral-400"
-            title="Needs a prior month of snapshot data to compare"
-          >
-            — (—%) avg DAU MoM
-          </span>
+          <span class="pb-0.5 text-[12px] font-mono text-neutral-400">— (—%)</span>
         {/if}
       </div>
     {/if}
