@@ -37,6 +37,7 @@
   let loading = $state(true)
   let error = $state<string | null>(null)
   let selected = $state<DayStats | null>(null)
+  let openKey = $state(0)
   let visitors = $state.raw<Visitor[]>([])
   let visitorsLoading = $state(false)
   let visitorsError = $state<string | null>(null)
@@ -134,6 +135,7 @@
 
   async function openDay (day: DayStats) {
     selected = day
+    openKey += 1
     visitors = []
     visitorsError = null
     visitorsLoading = true
@@ -143,7 +145,7 @@
       if (day.date === today) {
         const next = dayFromEmails(today, emails)
         liveToday = next
-        if (next) selected = next
+        if (next && selected?.date === day.date) selected = next
       } else {
         rememberVisitorEmails(day.date, emails)
       }
@@ -175,7 +177,7 @@
 <svelte:window onfocus={loadToday} />
 
 <section class="space-y-1 min-w-0">
-  <h2 class="font-medium text-neutral-700">Home page conversion</h2>
+  <h2 class="font-medium text-neutral-700">First visit sign-up rate</h2>
   {#if loading}
     <p class="text-[15px] text-neutral-500">Loading…</p>
   {:else if error}
@@ -205,15 +207,17 @@
     </div>
   {/if}
 
-  {#if selected}
-    <ConversionDayDialog
-      date={selected.date}
-      total={selected.total}
-      converted={selected.converted}
-      {visitors}
-      loading={visitorsLoading}
-      error={visitorsError}
-      onclose={() => selected = null}
-    />
-  {/if}
+  <ConversionDayDialog
+    date={selected?.date ?? ''}
+    total={selected?.total ?? 0}
+    converted={selected?.converted ?? 0}
+    visitors={selected ? visitors : []}
+    loading={!!selected && visitorsLoading}
+    error={selected ? visitorsError : null}
+    {openKey}
+    onclose={() => {
+      selected = null
+      openKey = 0
+    }}
+  />
 </section>
