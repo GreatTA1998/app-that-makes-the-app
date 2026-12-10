@@ -26,6 +26,12 @@
   // Layer clicks scope to that day; legend clicks span all days (date: null).
   let selected = $state<{ cohort: string; date: string | null } | null>(null)
   let hoverDayIdx = $state<number | null>(null)
+  // Horizontal window: scroller clips the fixed px/day cake; brush mirrors it.
+  let scroller: HTMLDivElement | null = null
+  let brushLeft = $state(0)
+  let brushWidth = $state(1)
+  let brushGrab = 0
+  let brushDragging = false
 
   onMount(async () => {
     try {
@@ -299,8 +305,8 @@
     return best
   }
 
-  function onLayerPointer (e: PointerEvent, cohort: string, select: boolean) {
-    const svg = (e.currentTarget as SVGElement).ownerSVGElement
+  function onLayerPointer (e: { clientX: number; currentTarget: EventTarget | null }, cohort: string, select: boolean) {
+    const svg = (e.currentTarget as SVGElement | null)?.ownerSVGElement
     if (!svg) return
     const idx = dayIndexFromClientX(svg, e.clientX)
     hoverDayIdx = idx
@@ -312,6 +318,86 @@
   }
 
   const hoverDay = $derived(hoverDayIdx !== null ? days[hoverDayIdx] : null)
+
+  function isoFromOrd (ord: number) {
+    return new Date(ord * MS_PER_DAY).toISOString().slice(0, 10)
+  }
+
+  function shortDate (iso: string) {
+    const [y, m, d] = iso.split('-').map(Number)
+    return `${MONTH_SHORT[m - 1]} ${d}`
+  }
+
+  function syncBrush () {
+    const el = scroller
+    if (!el) return
+    const max = el.scrollWidth - el.clientWidth
+    const width = el.scrollWidth > 0 ? el.clientWidth / el.scrollWidth : 1
+    brushWidth = Math.min(1, width)
+    brushLeft = max > 0 ? (el.scrollLeft / max) * (1 - brushWidth) : 0
+  }
+
+  function setScrollFromBrushLeft (left: number) {
+    const el = scroller
+    if (!el) return
+    const max = el.scrollWidth - el.clientWidth
+    const maxLeft = Math.max(0, 1 - brushWidth)
+    const clamped = Math.min(maxLeft, Math.max(0, left))
+    el.scrollLeft = maxLeft > 0 ? (clamped / maxLeft) * max : 0
+    syncBrush()
+  }
+
+  // Attach the scrollport: resize → brush sync; chartW change → jump to latest.
+  // scrollLeft assignment fires `scroll`, which keeps brush state in sync via onscroll.
+  function chartWindow (node: HTMLDivElement) {
+    scroller = node
+    const ro = new ResizeObserver(() => syncBrush())
+    ro.observe(node)
+    $effect(() => {
+      chartW
+      node.scrollLeft = node.scrollWidth
+    })
+    return () => {
+      ro.disconnect()
+      if (scroller === node) scroller = null
+    }
+  }
+
+  function onBrushPointerDown (e: PointerEvent) {
+    const track = e.currentTarget as HTMLElement
+    track.setPointerCapture(e.pointerId)
+    const rect = track.getBoundingClientRect()
+    const x = (e.clientX - rect.left) / rect.width
+    if (x < brushLeft || x > brushLeft + brushWidth) {
+      setScrollFromBrushLeft(x - brushWidth / 2)
+    }
+    brushGrab = x - brushLeft
+    brushDragging = true
+  }
+
+  function onBrushPointerMove (e: PointerEvent) {
+    if (!brushDragging) return
+    const track = e.currentTarget as HTMLElement
+    const rect = track.getBoundingClientRect()
+    setScrollFromBrushLeft((e.clientX - rect.left) / rect.width - brushGrab)
+  }
+
+  function onBrushPointerUp () {
+    brushDragging = false
+  }
+
+  const rangeLabel = $derived(
+    days.length === 0
+      ? ''
+      : `${shortDate(days[0].date)} → ${shortDate(days.at(-1)!.date)}`
+  )
+  // brushLeft/Width are the reactive stand-in for scrollLeft (DOM scroll isn't tracked).
+  const windowLabel = $derived.by(() => {
+    if (days.length === 0) return ''
+    const startOrd = domainStart + Math.floor(brushLeft * spanDays)
+    const endOrd = domainStart + Math.min(spanDays - 1, Math.ceil((brushLeft + brushWidth) * spanDays) - 1)
+    return `${shortDate(isoFromOrd(startOrd))} – ${shortDate(isoFromOrd(endOrd))}`
+  })
 </script>
 
 <section class="space-y-1">
@@ -358,102 +444,147 @@
     {/if}
 
     <div class="flex min-w-0 flex-wrap items-start gap-4 pt-1">
-      <div class="w-fit shrink-0 space-y-2.5">
-        <div class="relative w-fit">
-          <svg
-            width={chartW}
-            height={chartH}
-            viewBox="0 0 {chartW} {chartH}"
-            class="block border-b border-neutral-200"
-            role="img"
-            aria-label="Daily active users by signup cohort"
-            onpointerleave={onChartLeave}
+      <div class="min-w-0 flex-1 space-y-2.5">
+        <div class="overflow-hidden rounded-md border border-neutral-200">
+          <div
+            {@attach chartWindow}
+            class="overflow-x-auto"
+            onscroll={syncBrush}
           >
-            <!-- Track through last data day; early-month empty days are real calendar time. -->
-            <rect
-              x="0"
-              y="0"
-              width={chartW}
-              height={chartH}
-              class="pointer-events-none fill-neutral-50"
-            />
-            {#each layers as layer (layer.cohort)}
-              {#if layer.hasArea}
-                <path
-                  d={layer.path}
-                  fill={cohortColor(layer.cohort)}
-                  class="cursor-pointer outline-none transition-opacity {selected && selected.cohort !== layer.cohort
-                    ? 'opacity-30'
-                    : 'opacity-90 hover:opacity-100'}"
-                  role="button"
-                  tabindex="0"
-                  aria-label="Cohort {layer.cohort}"
-                  aria-pressed={selected?.cohort === layer.cohort}
-                  onpointermove={(e) => onLayerPointer(e, layer.cohort, false)}
-                  onclick={(e) => onLayerPointer(e, layer.cohort, true)}
-                  onkeydown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault()
-                      // Keyboard: all-days scope (same as legend); pointer click scopes to day.
-                      toggleCohort(layer.cohort)
-                    }
-                  }}
-                >
-                  <title>
-                    {#if hoverDay}
-                      {hoverDay.date} · cohort {layer.cohort}: {hoverDay.counts[layer.cohort] ?? 0} active
-                    {:else}
-                      cohort {layer.cohort}
-                    {/if}
-                  </title>
-                </path>
-              {/if}
-            {/each}
-            {#each monthTicks as tick (tick.key)}
-              {#if tick.boundaryX !== null}
-                <line
-                  x1={tick.boundaryX}
-                  x2={tick.boundaryX}
-                  y1={0}
-                  y2={chartH}
-                  stroke="currentColor"
-                  class="pointer-events-none text-neutral-200"
-                  stroke-width="1"
-                />
-              {/if}
-            {/each}
-            {#if hoverDayIdx !== null && days.length > 1}
-              <line
-                x1={xAt(hoverDayIdx)}
-                x2={xAt(hoverDayIdx)}
-                y1={0}
-                y2={chartH}
-                stroke="currentColor"
-                class="pointer-events-none text-neutral-400"
-                stroke-width="1"
-                stroke-dasharray="2 3"
-              />
-            {/if}
-          </svg>
-          {#if hoverDay}
-            <div
-              class="pointer-events-none absolute top-1 z-10 rounded border border-neutral-200 bg-white/95 px-1.5 py-0.5 font-mono text-[11px] text-neutral-600 shadow-sm"
-              style:left="{Math.min(chartW - 120, Math.max(0, (hoverDayIdx !== null ? xAt(hoverDayIdx) : 0) - 40))}px"
-            >
-              {hoverDay.date} · {hoverDay.dau} active
-            </div>
-          {/if}
-          <div class="relative h-4 w-full" style:width="{chartW}px" aria-hidden="true">
-            {#each monthTicks as tick (tick.key)}
-              <span
-                class="absolute top-0.5 translate-x-0 pl-0.5 font-mono text-[11px] text-neutral-400"
-                style:left="{tick.x}px"
+            <div class="relative w-fit">
+              <svg
+                width={chartW}
+                height={chartH}
+                viewBox="0 0 {chartW} {chartH}"
+                class="block border-b border-neutral-200 bg-neutral-50"
+                role="img"
+                aria-label="Daily active users by signup cohort"
+                onpointerleave={onChartLeave}
               >
-                {tick.label}
-              </span>
-            {/each}
+                <rect
+                  x="0"
+                  y="0"
+                  width={chartW}
+                  height={chartH}
+                  class="pointer-events-none fill-neutral-50"
+                />
+                {#each layers as layer (layer.cohort)}
+                  {#if layer.hasArea}
+                    <path
+                      d={layer.path}
+                      fill={cohortColor(layer.cohort)}
+                      class="cursor-pointer outline-none transition-opacity {selected && selected.cohort !== layer.cohort
+                        ? 'opacity-30'
+                        : 'opacity-90 hover:opacity-100'}"
+                      role="button"
+                      tabindex="0"
+                      aria-label="Cohort {layer.cohort}"
+                      aria-pressed={selected?.cohort === layer.cohort}
+                      onpointermove={(e) => onLayerPointer(e, layer.cohort, false)}
+                      onclick={(e) => onLayerPointer(e, layer.cohort, true)}
+                      onkeydown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          toggleCohort(layer.cohort)
+                        }
+                      }}
+                    >
+                      <title>
+                        {#if hoverDay}
+                          {hoverDay.date} · cohort {layer.cohort}: {hoverDay.counts[layer.cohort] ?? 0} active
+                        {:else}
+                          cohort {layer.cohort}
+                        {/if}
+                      </title>
+                    </path>
+                  {/if}
+                {/each}
+                {#each monthTicks as tick (tick.key)}
+                  {#if tick.boundaryX !== null}
+                    <line
+                      x1={tick.boundaryX}
+                      x2={tick.boundaryX}
+                      y1={0}
+                      y2={chartH}
+                      stroke="currentColor"
+                      class="pointer-events-none text-neutral-200"
+                      stroke-width="1"
+                    />
+                  {/if}
+                {/each}
+                {#if hoverDayIdx !== null && days.length > 1}
+                  <line
+                    x1={xAt(hoverDayIdx)}
+                    x2={xAt(hoverDayIdx)}
+                    y1={0}
+                    y2={chartH}
+                    stroke="currentColor"
+                    class="pointer-events-none text-neutral-400"
+                    stroke-width="1"
+                    stroke-dasharray="2 3"
+                  />
+                {/if}
+              </svg>
+              {#if hoverDay}
+                <div
+                  class="pointer-events-none absolute top-1 z-10 rounded border border-neutral-200 bg-white/95 px-1.5 py-0.5 font-mono text-[11px] text-neutral-600 shadow-sm"
+                  style:left="{Math.min(chartW - 120, Math.max(0, (hoverDayIdx !== null ? xAt(hoverDayIdx) : 0) - 40))}px"
+                >
+                  {hoverDay.date} · {hoverDay.dau} active
+                </div>
+              {/if}
+              <div class="relative h-4 w-full" style:width="{chartW}px" aria-hidden="true">
+                {#each monthTicks as tick (tick.key)}
+                  <span
+                    class="absolute top-0.5 translate-x-0 pl-0.5 font-mono text-[11px] text-neutral-400"
+                    style:left="{tick.x}px"
+                  >
+                    {tick.label}
+                  </span>
+                {/each}
+              </div>
+            </div>
+          </div>
+
+          <div class="border-t border-neutral-100 bg-neutral-50 px-3 pb-3 pt-2">
+            <div class="mb-1 flex justify-between font-mono text-[11px] text-neutral-500">
+              <span>Range · {rangeLabel}</span>
+              <span>Window: {windowLabel}</span>
+            </div>
+            <div
+              class="relative h-9 cursor-ew-resize overflow-hidden rounded border border-neutral-200 bg-white select-none"
+              role="slider"
+              tabindex="0"
+              aria-label="Visible date range"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(brushLeft * 100)}
+              onpointerdown={onBrushPointerDown}
+              onpointermove={onBrushPointerMove}
+              onpointerup={onBrushPointerUp}
+              onpointercancel={onBrushPointerUp}
+            >
+              <svg
+                class="pointer-events-none block h-full w-full"
+                viewBox="0 0 {chartW} {chartH}"
+                preserveAspectRatio="none"
+                aria-hidden="true"
+              >
+                {#each layers as layer (layer.cohort)}
+                  {#if layer.hasArea}
+                    <path d={layer.path} fill={cohortColor(layer.cohort)} opacity="0.55" />
+                  {/if}
+                {/each}
+              </svg>
+              <div
+                class="pointer-events-none absolute inset-y-0 rounded-sm border-[1.5px] border-indigo-500 bg-indigo-500/10"
+                style:left="{brushLeft * 100}%"
+                style:width="{brushWidth * 100}%"
+              ></div>
+            </div>
           </div>
         </div>
+
         <div class="flex flex-wrap gap-1.5 text-[13px]">
           {#each cohorts as cohort (cohort)}
             <button

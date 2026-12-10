@@ -93,6 +93,7 @@
     loadToday()
   })
 
+  // Newest first for the sticky rail; older days scroll underneath the header.
   const conversion = $derived.by(() => {
     const byDay: Record<string, DayStats> = {}
     for (const m of months) {
@@ -107,7 +108,19 @@
       }
     }
     if (liveToday) byDay[liveToday.date] = liveToday
-    return Object.values(byDay).sort((a, b) => a.date.localeCompare(b.date))
+    return Object.values(byDay).sort((a, b) => b.date.localeCompare(a.date))
+  })
+
+  const last14 = $derived(conversion.slice(0, 14))
+  const rate14 = $derived.by(() => {
+    let visits = 0
+    let signed = 0
+    for (const d of last14) {
+      visits += d.total
+      signed += d.converted
+    }
+    if (visits <= 0) return null
+    return { rate: (signed / visits) * 100, visits, signed }
   })
 
   async function loadRecordedUids () {
@@ -176,35 +189,72 @@
 
 <svelte:window onfocus={loadToday} />
 
-<section class="space-y-1 min-w-0">
-  <h2 class="font-medium text-neutral-700">First visit sign-up rate</h2>
+<section
+  class="flex min-w-0 flex-col overflow-hidden rounded-md border border-neutral-200 bg-white lg:sticky lg:top-3 lg:max-h-[min(32.5rem,calc(100vh-4rem))]"
+>
+  <div class="shrink-0 border-b border-neutral-200 px-3 pb-2 pt-3">
+    <h2 class="font-medium text-neutral-700">First visit sign-up rate</h2>
+    {#if rate14}
+      <div class="mt-1.5 flex items-baseline gap-2">
+        <span class="text-[22px] font-semibold tabular-nums tracking-tight">{rate14.rate.toFixed(1)}%</span>
+        <span class="font-mono text-[11px] text-neutral-500"
+          >{last14.length}d avg · {rate14.visits} visits</span
+        >
+      </div>
+    {/if}
+  </div>
+
   {#if loading}
-    <p class="text-[15px] text-neutral-500">Loading…</p>
+    <p class="px-3 py-2 text-[15px] text-neutral-500">Loading…</p>
   {:else if error}
-    <p class="text-[15px] text-red-600">Failed to load: {error}</p>
+    <p class="px-3 py-2 text-[15px] text-red-600">Failed to load: {error}</p>
   {:else if conversion.length === 0}
-    <p class="text-[15px] text-neutral-500">
+    <p class="px-3 py-2 text-[15px] text-neutral-500">
       No daily data yet — it appears after the next nightly snapshot run.
     </p>
   {:else}
-    <div class="inline-grid grid-cols-[auto_auto_auto_auto] font-mono text-[14px] tabular-nums">
-      {#each ['Date', 'Visits', 'Sign-ups', 'Rate'] as h, i (h)}
-        <span class="px-2 py-0.5 font-medium text-neutral-500 bg-neutral-50 border-b border-neutral-200 {i > 0 ? 'text-right' : ''}">{h}</span>
-      {/each}
-      {#each conversion as c (c.date)}
-        <button
-          type="button"
-          class="col-span-4 grid cursor-pointer grid-cols-subgrid border-0 bg-transparent p-0 text-left font-[inherit] text-inherit hover:bg-neutral-50"
-          aria-label="View visitors for {c.date}"
-          onclick={() => openDay(c)}
-        >
-          <span class="px-2 py-0.5 text-left">{c.date}</span>
-          <span class="px-2 py-0.5 text-right">{c.total}</span>
-          <span class="px-2 py-0.5 text-right">{c.converted}</span>
-          <span class="px-2 py-0.5 text-right">{((c.converted / c.total) * 100).toFixed(1)}%</span>
-        </button>
-      {/each}
+    <div class="min-h-0 flex-1 overflow-y-auto">
+      <table class="w-full border-collapse font-mono text-[13px] tabular-nums">
+        <thead>
+          <tr>
+            {#each ['Date', 'Visits', 'Sign-ups', 'Rate'] as h, i (h)}
+              <th
+                class="sticky top-0 z-[1] border-b border-neutral-200 bg-neutral-50 px-2.5 py-1 font-medium text-neutral-500 {i > 0
+                  ? 'text-right'
+                  : 'text-left'}"
+              >
+                {h}
+              </th>
+            {/each}
+          </tr>
+        </thead>
+        <tbody>
+          {#each conversion as c (c.date)}
+            <tr
+              class="cursor-pointer hover:bg-neutral-50"
+              onclick={() => openDay(c)}
+              onkeydown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  openDay(c)
+                }
+              }}
+              tabindex="0"
+              role="button"
+              aria-label="View visitors for {c.date}"
+            >
+              <td class="px-2.5 py-0.5 text-left text-neutral-600">{c.date}</td>
+              <td class="px-2.5 py-0.5 text-right">{c.total}</td>
+              <td class="px-2.5 py-0.5 text-right">{c.converted}</td>
+              <td class="px-2.5 py-0.5 text-right">{((c.converted / c.total) * 100).toFixed(1)}%</td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
     </div>
+    <p class="shrink-0 border-t border-neutral-200 px-3 py-2 font-mono text-[11px] text-neutral-400">
+      Sticky header · scroll for history
+    </p>
   {/if}
 
   <ConversionDayDialog
