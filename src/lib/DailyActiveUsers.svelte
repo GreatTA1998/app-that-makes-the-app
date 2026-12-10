@@ -54,6 +54,23 @@
       selected?.cohort === cohort && selected?.date === date ? null : { cohort, date }
   }
 
+  function clearSelection () {
+    selected = null
+  }
+
+  // Outside click / Esc dismiss the popover (layer/legend clicks still toggle).
+  function onWindowKeydown (e: KeyboardEvent) {
+    if (e.key === 'Escape' && selected) clearSelection()
+  }
+
+  function onWindowPointerDown (e: PointerEvent) {
+    if (!selected) return
+    const t = e.target
+    if (!(t instanceof Element)) return
+    if (t.closest('[data-dau-popover], [data-dau-layer], [data-dau-legend]')) return
+    clearSelection()
+  }
+
   const profilesByUid = $derived(new Map(profiles.map((p) => [p.uid, p])))
 
   // One entry per snapshotted day: who was active, stacked counts per cohort.
@@ -398,7 +415,28 @@
     const endOrd = domainStart + Math.min(spanDays - 1, Math.ceil((brushLeft + brushWidth) * spanDays) - 1)
     return `${shortDate(isoFromOrd(startOrd))} – ${shortDate(isoFromOrd(endOrd))}`
   })
+
+  // Absolute popover glued to the selected day (scrolls with the cake); clamped to chart edges.
+  const POPOVER_W = 228
+  const popoverLeft = $derived.by(() => {
+    if (!selected || days.length === 0) return 0
+    let anchor = chartW / 2
+    if (selected.date) {
+      const i = days.findIndex((d) => d.date === selected!.date)
+      if (i >= 0) anchor = xAt(i)
+    } else {
+      for (let i = days.length - 1; i >= 0; i--) {
+        if ((days[i].counts[selected.cohort] ?? 0) > 0) {
+          anchor = xAt(i)
+          break
+        }
+      }
+    }
+    return Math.min(Math.max(0, chartW - POPOVER_W), Math.max(0, anchor - POPOVER_W / 2))
+  })
 </script>
+
+<svelte:window onkeydown={onWindowKeydown} onpointerdown={onWindowPointerDown} />
 
 <section class="space-y-1">
   <h2 class="font-medium text-neutral-700">Daily active users</h2>
@@ -443,184 +481,201 @@
       </div>
     {/if}
 
-    <div class="flex min-w-0 flex-wrap items-start gap-4 pt-1">
-      <div class="min-w-0 flex-1 space-y-2.5">
-        <div class="overflow-hidden rounded-md border border-neutral-200">
-          <div
-            {@attach chartWindow}
-            class="overflow-x-auto"
-            onscroll={syncBrush}
-          >
-            <div class="relative w-fit">
-              <svg
+    <div class="min-w-0 space-y-2.5 pt-1">
+      <div class="overflow-hidden rounded-md border border-neutral-200">
+        <div
+          {@attach chartWindow}
+          class="overflow-x-auto"
+          onscroll={syncBrush}
+        >
+          <div class="relative w-fit">
+            <svg
+              width={chartW}
+              height={chartH}
+              viewBox="0 0 {chartW} {chartH}"
+              class="block border-b border-neutral-200 bg-neutral-50"
+              role="img"
+              aria-label="Daily active users by signup cohort"
+              onpointerleave={onChartLeave}
+            >
+              <rect
+                x="0"
+                y="0"
                 width={chartW}
                 height={chartH}
-                viewBox="0 0 {chartW} {chartH}"
-                class="block border-b border-neutral-200 bg-neutral-50"
-                role="img"
-                aria-label="Daily active users by signup cohort"
-                onpointerleave={onChartLeave}
-              >
-                <rect
-                  x="0"
-                  y="0"
-                  width={chartW}
-                  height={chartH}
-                  class="pointer-events-none fill-neutral-50"
-                />
-                {#each layers as layer (layer.cohort)}
-                  {#if layer.hasArea}
-                    <path
-                      d={layer.path}
-                      fill={cohortColor(layer.cohort)}
-                      class="cursor-pointer outline-none transition-opacity {selected && selected.cohort !== layer.cohort
-                        ? 'opacity-30'
-                        : 'opacity-90 hover:opacity-100'}"
-                      role="button"
-                      tabindex="0"
-                      aria-label="Cohort {layer.cohort}"
-                      aria-pressed={selected?.cohort === layer.cohort}
-                      onpointermove={(e) => onLayerPointer(e, layer.cohort, false)}
-                      onclick={(e) => onLayerPointer(e, layer.cohort, true)}
-                      onkeydown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault()
-                          toggleCohort(layer.cohort)
-                        }
-                      }}
-                    >
-                      <title>
-                        {#if hoverDay}
-                          {hoverDay.date} · cohort {layer.cohort}: {hoverDay.counts[layer.cohort] ?? 0} active
-                        {:else}
-                          cohort {layer.cohort}
-                        {/if}
-                      </title>
-                    </path>
-                  {/if}
-                {/each}
-                {#each monthTicks as tick (tick.key)}
-                  {#if tick.boundaryX !== null}
-                    <line
-                      x1={tick.boundaryX}
-                      x2={tick.boundaryX}
-                      y1={0}
-                      y2={chartH}
-                      stroke="currentColor"
-                      class="pointer-events-none text-neutral-200"
-                      stroke-width="1"
-                    />
-                  {/if}
-                {/each}
-                {#if hoverDayIdx !== null && days.length > 1}
+                class="pointer-events-none fill-neutral-50"
+              />
+              {#each layers as layer (layer.cohort)}
+                {#if layer.hasArea}
+                  <path
+                    d={layer.path}
+                    fill={cohortColor(layer.cohort)}
+                    data-dau-layer
+                    class="cursor-pointer outline-none transition-opacity {selected && selected.cohort !== layer.cohort
+                      ? 'opacity-30'
+                      : 'opacity-90 hover:opacity-100'}"
+                    role="button"
+                    tabindex="0"
+                    aria-label="Cohort {layer.cohort}"
+                    aria-pressed={selected?.cohort === layer.cohort}
+                    onpointermove={(e) => onLayerPointer(e, layer.cohort, false)}
+                    onclick={(e) => onLayerPointer(e, layer.cohort, true)}
+                    onkeydown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        toggleCohort(layer.cohort)
+                      }
+                    }}
+                  >
+                    <title>
+                      {#if hoverDay}
+                        {hoverDay.date} · cohort {layer.cohort}: {hoverDay.counts[layer.cohort] ?? 0} active
+                      {:else}
+                        cohort {layer.cohort}
+                      {/if}
+                    </title>
+                  </path>
+                {/if}
+              {/each}
+              {#each monthTicks as tick (tick.key)}
+                {#if tick.boundaryX !== null}
                   <line
-                    x1={xAt(hoverDayIdx)}
-                    x2={xAt(hoverDayIdx)}
+                    x1={tick.boundaryX}
+                    x2={tick.boundaryX}
                     y1={0}
                     y2={chartH}
                     stroke="currentColor"
-                    class="pointer-events-none text-neutral-400"
+                    class="pointer-events-none text-neutral-200"
                     stroke-width="1"
-                    stroke-dasharray="2 3"
                   />
                 {/if}
-              </svg>
-              {#if hoverDay}
-                <div
-                  class="pointer-events-none absolute top-1 z-10 rounded border border-neutral-200 bg-white/95 px-1.5 py-0.5 font-mono text-[11px] text-neutral-600 shadow-sm"
-                  style:left="{Math.min(chartW - 120, Math.max(0, (hoverDayIdx !== null ? xAt(hoverDayIdx) : 0) - 40))}px"
-                >
-                  {hoverDay.date} · {hoverDay.dau} active
-                </div>
+              {/each}
+              {#if hoverDayIdx !== null && days.length > 1}
+                <line
+                  x1={xAt(hoverDayIdx)}
+                  x2={xAt(hoverDayIdx)}
+                  y1={0}
+                  y2={chartH}
+                  stroke="currentColor"
+                  class="pointer-events-none text-neutral-400"
+                  stroke-width="1"
+                  stroke-dasharray="2 3"
+                />
               {/if}
-              <div class="relative h-4 w-full" style:width="{chartW}px" aria-hidden="true">
-                {#each monthTicks as tick (tick.key)}
-                  <span
-                    class="absolute top-0.5 translate-x-0 pl-0.5 font-mono text-[11px] text-neutral-400"
-                    style:left="{tick.x}px"
-                  >
-                    {tick.label}
-                  </span>
-                {/each}
-              </div>
-            </div>
-          </div>
-
-          <div class="border-t border-neutral-100 bg-neutral-50 px-3 pb-3 pt-2">
-            <div class="mb-1 flex justify-between font-mono text-[11px] text-neutral-500">
-              <span>Range · {rangeLabel}</span>
-              <span>Window: {windowLabel}</span>
-            </div>
-            <div
-              class="relative h-9 cursor-ew-resize overflow-hidden rounded border border-neutral-200 bg-white select-none"
-              role="slider"
-              tabindex="0"
-              aria-label="Visible date range"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={Math.round(brushLeft * 100)}
-              onpointerdown={onBrushPointerDown}
-              onpointermove={onBrushPointerMove}
-              onpointerup={onBrushPointerUp}
-              onpointercancel={onBrushPointerUp}
-            >
-              <svg
-                class="pointer-events-none block h-full w-full"
-                viewBox="0 0 {chartW} {chartH}"
-                preserveAspectRatio="none"
-                aria-hidden="true"
-              >
-                {#each layers as layer (layer.cohort)}
-                  {#if layer.hasArea}
-                    <path d={layer.path} fill={cohortColor(layer.cohort)} opacity="0.55" />
-                  {/if}
-                {/each}
-              </svg>
+            </svg>
+            {#if hoverDay && !selected}
               <div
-                class="pointer-events-none absolute inset-y-0 rounded-sm border-[1.5px] border-indigo-500 bg-indigo-500/10"
-                style:left="{brushLeft * 100}%"
-                style:width="{brushWidth * 100}%"
-              ></div>
+                class="pointer-events-none absolute top-1 z-10 rounded border border-neutral-200 bg-white/95 px-1.5 py-0.5 font-mono text-[11px] text-neutral-600 shadow-sm"
+                style:left="{Math.min(chartW - 120, Math.max(0, (hoverDayIdx !== null ? xAt(hoverDayIdx) : 0) - 40))}px"
+              >
+                {hoverDay.date} · {hoverDay.dau} active
+              </div>
+            {/if}
+            {#if selected}
+              <div
+                data-dau-popover
+                class="absolute top-2 z-20 max-h-40 w-[228px] space-y-1 overflow-y-auto rounded-md border border-neutral-200 bg-white/95 p-2 shadow-sm"
+                style:left="{popoverLeft}px"
+                role="dialog"
+                aria-label="Active users for selected cohort"
+              >
+                <div class="flex items-start gap-2 text-[13px]">
+                  <span
+                    class="mt-0.5 inline-block h-3 w-3 shrink-0 rounded-sm"
+                    style:background={cohortColor(selected.cohort)}
+                  ></span>
+                  <span class="min-w-0 flex-1 text-neutral-500">
+                    {cohortMembers.length} active{selected.date ? ` on ${selected.date}` : ''}
+                  </span>
+                  <button
+                    type="button"
+                    class="shrink-0 cursor-pointer border-0 bg-transparent p-0 text-[11px] leading-none text-neutral-400 hover:text-neutral-700"
+                    aria-label="Close"
+                    onclick={clearSelection}
+                  >
+                    ✕
+                  </button>
+                </div>
+                {#if cohortMembers.length === 0}
+                  <p class="text-[13px] text-neutral-500">No active users from this cohort.</p>
+                {:else}
+                  <ul class="font-mono text-[13px] text-neutral-700">
+                    {#each cohortMembers as member (member.uid)}
+                      <li class="truncate" title={member.email}>{member.email}</li>
+                    {/each}
+                  </ul>
+                {/if}
+              </div>
+            {/if}
+            <div class="relative h-4 w-full" style:width="{chartW}px" aria-hidden="true">
+              {#each monthTicks as tick (tick.key)}
+                <span
+                  class="absolute top-0.5 translate-x-0 pl-0.5 font-mono text-[11px] text-neutral-400"
+                  style:left="{tick.x}px"
+                >
+                  {tick.label}
+                </span>
+              {/each}
             </div>
           </div>
         </div>
 
-        <div class="flex flex-wrap gap-1.5 text-[13px]">
-          {#each cohorts as cohort (cohort)}
-            <button
-              type="button"
-              class="inline-flex cursor-pointer items-center gap-1 rounded-md border px-1.5 py-0.5
-                {selected?.cohort === cohort
-                  ? 'border-neutral-400 bg-neutral-100'
-                  : 'border-transparent hover:bg-neutral-50'}"
-              aria-pressed={selected?.cohort === cohort}
-              onclick={() => toggleCohort(cohort)}
+        <div class="border-t border-neutral-100 bg-neutral-50 px-3 pb-3 pt-2">
+          <div class="mb-1 flex justify-between font-mono text-[11px] text-neutral-500">
+            <span>Range · {rangeLabel}</span>
+            <span>Window: {windowLabel}</span>
+          </div>
+          <div
+            class="relative h-9 cursor-ew-resize overflow-hidden rounded border border-neutral-200 bg-white select-none"
+            role="slider"
+            tabindex="0"
+            aria-label="Visible date range"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(brushLeft * 100)}
+            onpointerdown={onBrushPointerDown}
+            onpointermove={onBrushPointerMove}
+            onpointerup={onBrushPointerUp}
+            onpointercancel={onBrushPointerUp}
+          >
+            <svg
+              class="pointer-events-none block h-full w-full"
+              viewBox="0 0 {chartW} {chartH}"
+              preserveAspectRatio="none"
+              aria-hidden="true"
             >
-              <span class="inline-block h-3 w-3 rounded-sm" style:background={cohortColor(cohort)}></span>
-              {cohort}
-            </button>
-          {/each}
+              {#each layers as layer (layer.cohort)}
+                {#if layer.hasArea}
+                  <path d={layer.path} fill={cohortColor(layer.cohort)} opacity="0.55" />
+                {/if}
+              {/each}
+            </svg>
+            <div
+              class="pointer-events-none absolute inset-y-0 rounded-sm border-[1.5px] border-indigo-500 bg-indigo-500/10"
+              style:left="{brushLeft * 100}%"
+              style:width="{brushWidth * 100}%"
+            ></div>
+          </div>
         </div>
       </div>
-      {#if selected}
-        <div class="w-fit max-w-80 shrink-0 space-y-1 rounded-md border border-neutral-200 bg-white p-2">
-          <div class="flex items-center gap-2 text-[13px]">
-            <span class="inline-block h-3 w-3 shrink-0 rounded-sm" style:background={cohortColor(selected.cohort)}></span>
-            <span class="text-neutral-500">
-              {cohortMembers.length} active {selected.date ? `on ${selected.date}` : ''}
-            </span>
-          </div>
-          {#if cohortMembers.length === 0}
-            <p class="text-[13px] text-neutral-500">No active users from this cohort.</p>
-          {:else}
-            <ul class="font-mono text-[13px] text-neutral-700">
-              {#each cohortMembers as member (member.uid)}
-                <li class="truncate" title={member.email}>{member.email}</li>
-              {/each}
-            </ul>
-          {/if}
-        </div>
-      {/if}
+
+      <div class="flex flex-wrap gap-1.5 text-[13px]">
+        {#each cohorts as cohort (cohort)}
+          <button
+            type="button"
+            data-dau-legend
+            class="inline-flex cursor-pointer items-center gap-1 rounded-md border px-1.5 py-0.5
+              {selected?.cohort === cohort
+                ? 'border-neutral-400 bg-neutral-100'
+                : 'border-transparent hover:bg-neutral-50'}"
+            aria-pressed={selected?.cohort === cohort}
+            onclick={() => toggleCohort(cohort)}
+          >
+            <span class="inline-block h-3 w-3 rounded-sm" style:background={cohortColor(cohort)}></span>
+            {cohort}
+          </button>
+        {/each}
+      </div>
     </div>
   {/if}
 </section>
