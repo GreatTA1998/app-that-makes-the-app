@@ -5,8 +5,8 @@
 </script>
 
 <div class="space-y-6">
-  <div class="grid grid-cols-1 lg:grid-cols-3 gap-x-8 gap-y-6 items-start">
-    <div class="lg:col-span-2"><DailyActiveUsers /></div>
+  <div class="grid grid-cols-1 items-start gap-x-6 gap-y-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+    <DailyActiveUsers />
     <CohortAnalytics />
   </div>
 
