@@ -23,7 +23,7 @@
   let profiles = $state.raw<Profile[]>([])
   let loading = $state(true)
   let error = $state<string | null>(null)
-  // Layer clicks scope to that day; legend clicks span all days (date: null).
+  // Layer clicks scope to that day; keyboard Enter on a layer spans all days (date: null).
   let selected = $state<{ cohort: string; date: string | null } | null>(null)
   let hoverDayIdx = $state<number | null>(null)
   // Horizontal window: scroller clips the fixed px/day cake; brush mirrors it.
@@ -58,7 +58,7 @@
     selected = null
   }
 
-  // Outside click / Esc dismiss the popover (layer/legend clicks still toggle).
+  // Outside click / Esc dismiss the popover (layer clicks still toggle).
   function onWindowKeydown (e: KeyboardEvent) {
     if (e.key === 'Escape' && selected) clearSelection()
   }
@@ -67,7 +67,7 @@
     if (!selected) return
     const t = e.target
     if (!(t instanceof Element)) return
-    if (t.closest('[data-dau-popover], [data-dau-layer], [data-dau-legend]')) return
+    if (t.closest('[data-dau-popover], [data-dau-layer]')) return
     clearSelection()
   }
 
@@ -584,9 +584,12 @@
                     class="mt-0.5 inline-block h-3 w-3 shrink-0 rounded-sm"
                     style:background={cohortColor(selected.cohort)}
                   ></span>
-                  <span class="min-w-0 flex-1 text-neutral-500">
-                    {cohortMembers.length} active{selected.date ? ` on ${selected.date}` : ''}
-                  </span>
+                  <div class="min-w-0 flex-1">
+                    <div class="font-mono text-neutral-800">{selected.cohort}</div>
+                    <div class="text-neutral-500">
+                      {cohortMembers.length} active{selected.date ? ` on ${selected.date}` : ''}
+                    </div>
+                  </div>
                   <button
                     type="button"
                     class="shrink-0 cursor-pointer border-0 bg-transparent p-0 text-[11px] leading-none text-neutral-400 hover:text-neutral-700"
@@ -659,23 +662,6 @@
         </div>
       </div>
 
-      <div class="flex flex-wrap gap-1.5 text-[13px]">
-        {#each cohorts as cohort (cohort)}
-          <button
-            type="button"
-            data-dau-legend
-            class="inline-flex cursor-pointer items-center gap-1 rounded-md border px-1.5 py-0.5
-              {selected?.cohort === cohort
-                ? 'border-neutral-400 bg-neutral-100'
-                : 'border-transparent hover:bg-neutral-50'}"
-            aria-pressed={selected?.cohort === cohort}
-            onclick={() => toggleCohort(cohort)}
-          >
-            <span class="inline-block h-3 w-3 rounded-sm" style:background={cohortColor(cohort)}></span>
-            {cohort}
-          </button>
-        {/each}
-      </div>
     </div>
   {/if}
 </section>
