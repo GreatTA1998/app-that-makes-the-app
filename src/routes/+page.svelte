@@ -4,11 +4,12 @@
   import UserInspector from '$lib/UserInspector.svelte'
 </script>
 
-<div class="space-y-6">
-  <div class="grid grid-cols-1 items-start gap-x-6 gap-y-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+<div class="flex flex-col gap-6 lg:flex-row lg:items-start">
+  <div class="min-w-0 flex-1 space-y-6">
     <DailyActiveUsers />
+    <UserInspector />
+  </div>
+  <div class="w-full shrink-0 lg:w-80">
     <CohortAnalytics />
   </div>
-
-  <UserInspector />
 </div>
