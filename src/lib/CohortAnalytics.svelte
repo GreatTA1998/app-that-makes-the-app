@@ -190,7 +190,7 @@
 <svelte:window onfocus={loadToday} />
 
 <section
-  class="flex min-w-0 flex-col overflow-hidden rounded-md border border-neutral-200 bg-white lg:sticky lg:top-3 lg:max-h-[min(32.5rem,calc(100vh-4rem))]"
+  class="flex min-w-0 flex-col overflow-hidden rounded-md border border-neutral-200 bg-white lg:sticky lg:top-3 lg:max-h-[calc(100vh-4rem)]"
 >
   <div class="shrink-0 border-b border-neutral-200 px-3 pb-2 pt-3">
     <h2 class="font-medium text-neutral-700">First visit sign-up rate</h2>
@@ -252,9 +252,6 @@
         </tbody>
       </table>
     </div>
-    <p class="shrink-0 border-t border-neutral-200 px-3 py-2 font-mono text-[11px] text-neutral-400">
-      Sticky header · scroll for history
-    </p>
   {/if}
 
   <ConversionDayDialog
