@@ -1,0 +1,21 @@
+{
+  "exclude": [
+    "**/*.lock",
+    "**/package-lock.json",
+    "**/pnpm-lock.yaml",
+    "**/yarn.lock",
+    "**/npm-shrinkwrap.json",
+    "**/dist/**",
+    "**/build/**",
+    "**/.next/**",
+    "**/.svelte-kit/**",
+    "**/.vercel/**",
+    "**/out/**",
+    "**/coverage/**",
+    "**/generated/**",
+    "**/*.min.js",
+    "**/*.min.css",
+    "**/*.map",
+    "static/**"
+  ]
+}

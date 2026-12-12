@@ -39,4 +39,6 @@ npm run build
 
 You can preview the production build with `npm run preview`.
 
+Net LOC: `npm run netloc`. CI reports on PRs and does not block. `python3 scripts/net-loc.py --check` fails when production net > 0 unless the PR has label `loc-ok`.
+
 > To deploy your app, you may need to install an [adapter](https://svelte.dev/docs/kit/adapters) for your target environment.
